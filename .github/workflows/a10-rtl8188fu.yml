@@ -16,9 +16,9 @@ jobs:
       - name: Clone A10 kernel, Clang, RTL8188FU and AnyKernel3
         run: |
           git clone --depth=1 -b Eureka-Clang-HMP https://github.com kernel
-          git clone --depth=1 https://github.com toolchain
+          git clone --depth=1 https://github.com/kdrag0n/proton-clang.git toolchain
           git clone --depth=1 https://github.com rtl8188fu
-          git clone --depth=1 https://github.com AnyKernel3
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
 
       - name: Integrate RTL8188FU inside kernel tree
         run: |
