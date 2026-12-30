@@ -1,0 +1,75 @@
+name: Build A10 Kernel with RTL8188FU
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Install build tools
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y bc bison build-essential cpio curl flex git \
+            libelf-dev libncurses-dev libssl-dev python3 unzip zip zlib1g-dev
+
+      - name: Clone A10 kernel, Clang, RTL8188FU and AnyKernel3
+        run: |
+          git clone --depth=1 -b Eureka-Clang-HMP https://github.com kernel
+          git clone --depth=1 https://github.com toolchain
+          git clone --depth=1 https://github.com rtl8188fu
+          git clone --depth=1 https://github.com AnyKernel3
+
+      - name: Integrate RTL8188FU inside kernel tree
+        run: |
+          mkdir -p kernel/drivers/net/wireless/realtek/rtl8188fu
+          cp -r rtl8188fu/* kernel/drivers/net/wireless/realtek/rtl8188fu/
+
+          echo 'obj-$(CONFIG_RTL8188FU) += rtl8188fu/' >> kernel/drivers/net/wireless/realtek/Makefile
+          cat << 'EOF' >> kernel/drivers/net/wireless/realtek/Kconfig
+
+          config RTL8188FU
+            tristate "Realtek RTL8188FU USB WiFi (Monitor Mode)"
+            depends on USB && CFG80211
+            default y
+          EOF
+
+          cat << 'EOF' >> kernel/arch/arm64/configs/exynos7885-a10_defconfig
+          CONFIG_LOCALVERSION="-A10-RTL8188FU"
+          CONFIG_MODULES=y
+          CONFIG_CFG80211=y
+          CONFIG_CFG80211_WEXT=y
+          CONFIG_MAC80211=y
+          CONFIG_WLAN=y
+          CONFIG_USB_SUPPORT=y
+          CONFIG_USB_OTG=y
+          CONFIG_FW_LOADER=y
+          CONFIG_RTL8188FU=y
+          EOF
+
+      - name: Compile kernel Image
+        run: |
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export PATH="${PWD}/toolchain/bin:${PATH}"
+          export CROSS_COMPILE=aarch64-linux-gnu-
+          export CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          cd kernel
+          make O=out CC=clang AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip exynos7885-a10_defconfig
+          make -j$(nproc --all) O=out CC=clang AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip Image
+
+      - name: Pack AnyKernel3 zip with firmware
+        run: |
+          cp -f kernel/out/arch/arm64/boot/Image AnyKernel3/Image
+          mkdir -p AnyKernel3/firmware
+          cp -f rtl8188fu/firmware/rtl8188fufw.bin AnyKernel3/firmware/rtl8188fufw.bin
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
+          sed -i 's/kernel.string=.*/kernel.string=A10 RTL8188FU Monitor Kernel/g' AnyKernel3/anykernel.sh
+          cd AnyKernel3
+          zip -r9 ../A10-RTL8188FU-Ready.zip . -x ".git*" "README.md" "*placeholder"
+
+      - name: Upload flashable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: A10-RTL8188FU-Ready
+          path: A10-RTL8188FU-Ready.zip
